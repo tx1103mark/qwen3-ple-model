@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.vscode/
+
+# Ignore large model weights if they exist
+# qwen3-0.6b/ # Uncomment if you want to exclude the model directory
