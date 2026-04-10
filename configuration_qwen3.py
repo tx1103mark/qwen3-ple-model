@@ -24,6 +24,7 @@ class Qwen3Config(PretrainedConfig):
         sliding_window=None,
         max_window_layers=28,
         attention_dropout=0.0,
+        attention_bias=False,
         layer_types=None,
         hidden_size_per_layer_input=0,
         vocab_size_per_layer_input=None,
@@ -47,6 +48,7 @@ class Qwen3Config(PretrainedConfig):
         self.sliding_window = sliding_window
         self.max_window_layers = max_window_layers
         self.attention_dropout = attention_dropout
+        self.attention_bias = attention_bias
         self.hidden_size_per_layer_input = hidden_size_per_layer_input
         self.vocab_size_per_layer_input = vocab_size_per_layer_input
         

@@ -3,6 +3,9 @@ __pycache__/
 *$py.class
 .pytest_cache/
 .vscode/
+.env
+outputs/
+experiments/configs/*.run.json
 
 # Ignore large model weights if they exist
 # qwen3-0.6b/ # Uncomment if you want to exclude the model directory

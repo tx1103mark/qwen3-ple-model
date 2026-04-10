@@ -1,0 +1,22 @@
+{
+  "name": "qwen3-ple-frozen-backbone",
+  "description": "Ablation run that only trains newly introduced PLE parameters.",
+  "model_path": "path/to/local/qwen3-checkpoint",
+  "tokenizer_path": "path/to/local/tokenizer",
+  "train_file": "data/train.jsonl",
+  "eval_file": "data/valid.jsonl",
+  "output_dir": "outputs/ple-frozen",
+  "hidden_size_per_layer_input": 64,
+  "train_new_params_only": true,
+  "batch_size": 1,
+  "eval_batch_size": 1,
+  "gradient_accumulation_steps": 8,
+  "max_length": 512,
+  "learning_rate": 2e-05,
+  "warmup_steps": 50,
+  "num_epochs": 1,
+  "eval_every": 50,
+  "save_every": 200,
+  "gradient_checkpointing": true,
+  "shuffle": true
+}

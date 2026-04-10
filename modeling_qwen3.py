@@ -40,10 +40,13 @@ from transformers.modeling_outputs import BaseModelOutputWithPast, CausalLMOutpu
 from transformers.modeling_rope_utils import ROPE_INIT_FUNCTIONS, dynamic_rope_update
 from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS, PreTrainedModel
 from transformers.processing_utils import Unpack
-from transformers.utils import TransformersKwargs, auto_docstring, can_return_tuple
+from transformers.utils import TransformersKwargs, auto_docstring, can_return_tuple, logging
 from transformers.utils.deprecation import deprecate_kwarg
 from transformers.utils.generic import check_model_inputs
 from configuration_qwen3 import Qwen3Config
+
+
+logger = logging.get_logger(__name__)
 
 
 @use_kernel_forward_from_hub("RMSNorm")
@@ -388,6 +391,31 @@ class Qwen3Model(Qwen3PreTrainedModel):
         # Initialize weights and apply final processing
         self.post_init()
 
+    def _create_position_ids_from_attention_mask(
+        self,
+        attention_mask: torch.Tensor,
+        cache_position: torch.LongTensor,
+    ) -> torch.LongTensor:
+        if attention_mask.ndim != 2:
+            raise ValueError("Expected a 2D attention_mask when deriving position_ids for Qwen3 training.")
+
+        batch_size, seq_length = attention_mask.shape
+        if seq_length != cache_position.shape[0]:
+            raise ValueError("attention_mask and cache_position must describe the same sequence length.")
+
+        attention_mask = attention_mask.to(device=cache_position.device, dtype=torch.long)
+        position_ids = attention_mask.cumsum(dim=-1) - 1
+        position_ids.masked_fill_(attention_mask == 0, 0)
+        position_ids = position_ids + cache_position[0]
+
+        if batch_size > 1 and torch.any(attention_mask[:, 0] == 0):
+            raise ValueError(
+                "Left-padded batches are not supported by this Qwen3 per-layer-input training path. "
+                "Please switch to right padding or pass explicit position_ids."
+            )
+
+        return position_ids
+
     def get_per_layer_inputs(self, input_ids: Optional[torch.Tensor], inputs_embeds: Optional[torch.Tensor]) -> torch.Tensor:
         if not self.hidden_size_per_layer_input:
             raise RuntimeError(
@@ -466,11 +494,21 @@ class Qwen3Model(Qwen3PreTrainedModel):
         if (input_ids is None) ^ (inputs_embeds is not None):
             raise ValueError("You must specify exactly one of input_ids or inputs_embeds")
 
+        use_cache = use_cache if use_cache is not None else self.config.use_cache
+        if self.gradient_checkpointing and self.training and use_cache:
+            logger.warning_once("`use_cache=True` is incompatible with gradient checkpointing during training. Disabling cache.")
+            use_cache = False
+
         if inputs_embeds is None:
             inputs_embeds = self.embed_tokens(input_ids)
 
         if self.hidden_size_per_layer_input:
             if per_layer_inputs is None:
+                if input_ids is None:
+                    raise ValueError(
+                        "Qwen3 with per-layer-input enabled requires `input_ids` or explicit `per_layer_inputs` when "
+                        "calling `forward` with `inputs_embeds`."
+                    )
                 per_layer_inputs = self.get_per_layer_inputs(input_ids, inputs_embeds)
             per_layer_inputs = self.project_per_layer_inputs(inputs_embeds, per_layer_inputs)
 
@@ -484,7 +522,10 @@ class Qwen3Model(Qwen3PreTrainedModel):
             )
 
         if position_ids is None:
-            position_ids = cache_position.unsqueeze(0)
+            if isinstance(attention_mask, torch.Tensor) and attention_mask.ndim == 2:
+                position_ids = self._create_position_ids_from_attention_mask(attention_mask, cache_position)
+            else:
+                position_ids = cache_position.unsqueeze(0)
 
         # It may already have been prepared by e.g. `generate`
         if not isinstance(causal_mask_mapping := attention_mask, dict):
